@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Critter Siege</title>
-<meta name="claude:search" content="Critter Siege is a lane-defense browser game where you place animals on a backyard grid to stop waves of zombies before they reach the barn. Collect carrots to afford bunnies, hedgehogs, turtles, penguins, log-lobbing beavers, frogs, crowing roosters, skunks and porcupines, each with its own ability, across five levels. It plays like a classic plants-versus-zombies style tower defense, drawn as an outlined cartoon farmyard at dusk on a 3D board built with three.js with a moonlit sky, picket fence and fireflies.">
+<meta name="claude:search" content="Critter Siege is a lane-defense browser game where you place animals on a backyard grid to stop waves of zombies before they reach the barn. Collect carrots to afford bunnies, hedgehogs, turtles, penguins, log-lobbing beavers, frogs, crowing roosters, skunks and porcupines, each with its own ability, across ten levels; the later yards add fog, dry spells, faster zombies and a finale with no rams. It plays like a classic plants-versus-zombies style tower defense, drawn as an outlined cartoon farmyard at dusk on a 3D board built with three.js with a moonlit sky, picket fence and fireflies.">
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js"}}</script>
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -127,8 +127,17 @@ const LV=[
   {name:'Veggie patch',cards:['bunny','hedgehog','turtle'],mix:{walker:4,hardhat:2},waves:7,base:1,grow:.8,start:50,bigX:2.2},
   {name:'Orchard',cards:['bunny','hedgehog','turtle','penguin','beaver'],mix:{walker:4,hardhat:2,runner:2},waves:8,base:1.5,grow:1,start:50,bigX:2.2},
   {name:'Pond edge',cards:['bunny','hedgehog','turtle','penguin','beaver','frog','rooster','skunk'],mix:{walker:4,hardhat:3,runner:2,brute:1},waves:9,base:2,grow:1.1,start:75,bigX:2.4},
-  {name:'Moonlit field',cards:ORDER,mix:{walker:3,hardhat:3,runner:3,brute:2},waves:10,base:2,grow:1.4,start:75,bigX:2.5}
+  {name:'Moonlit field',cards:ORDER,mix:{walker:3,hardhat:3,runner:3,brute:2},waves:10,base:2,grow:1.4,start:75,bigX:2.5},
+  /* later stages: every animal is known, each yard has one twist.
+     fog: a fog bank hides the far half · sky: rate of carrots falling (0 = none) · zs: zombie speed · rams:false · first: seconds before wave 1 · tint: screen colour */
+  {name:'Misty hollow',cards:ORDER,mix:{walker:4,hardhat:2,runner:3,brute:1},waves:10,base:2,grow:1.3,start:75,bigX:2.5,fog:true,tint:'rgba(150,180,210,.07)',tip:'Fog hides the far side of the yard.'},
+  {name:'Dry meadow',cards:ORDER,mix:{walker:4,hardhat:3,runner:2,brute:1},waves:10,base:1.5,grow:1,start:250,bigX:2.5,sky:0,tint:'rgba(255,170,70,.07)',tip:'No carrots fall here. Plant bunnies!'},
+  {name:'Beaver dam',cards:['bunny','turtle','beaver','rooster','skunk'],mix:{walker:3,hardhat:5,brute:1},waves:10,base:2,grow:1.3,start:100,bigX:2.4,tip:'Only five animals made it to the dam.'},
+  {name:"Runner's road",cards:ORDER,mix:{walker:2,hardhat:2,runner:6,brute:1},waves:11,base:2,grow:1.3,start:100,bigX:2.5,zs:1.2,tip:'The zombies are faster here.'},
+  {name:'Harvest moon',cards:ORDER,mix:{walker:3,hardhat:3,runner:3,brute:3},waves:12,base:2,grow:1.4,start:150,bigX:2.6,rams:false,first:45,tint:'rgba(255,70,25,.13)',tip:'No rams tonight. Hold every lane!'}
 ];
+/* animals no earlier level had */
+const newCards=i=>i>0?LV[i].cards.filter(k=>!LV.slice(0,i).some(l=>l.cards.includes(k))):[];
 
 let prog={done:[],mute:false};
 try{const v=JSON.parse(localStorage.getItem('critterSiege1'));if(v&&Array.isArray(v.done))prog=Object.assign(prog,v)}catch(e){}
@@ -457,12 +466,12 @@ const stageRO=new ResizeObserver(resize);stageRO.observe($('stage'));
 let S=null,speed=1;
 function newState(li,demo){const lv=LV[li];return{li,lv,t:0,bank:lv.start,grid:Array.from({length:ROWS},()=>Array(COLS).fill(null)),an:[],zb:[],shots:[],lobs:[],pk:[],fx:[],pending:[],bq:[],banner:null,
   ff:Array.from({length:16},()=>({x:rnd(GX,W),y:rnd(GY,H),p:rnd(0,9),s:rnd(.4,1)})),
-  rams:Array.from({length:ROWS},(_,r)=>({row:r,x:GX-32,st:'idle'})),cd:Object.fromEntries(lv.cards.map(k=>[k,k==='skunk'?20:k==='turtle'?10:0])),
-  wave:0,waveT:li===0?24:18,skyT:3,shake:0,run:!demo,paused:false,over:false,sel:null,shovel:false,hover:null,winT:0,warned:false,big:new Set([Math.floor(lv.waves/2),lv.waves-1])}}
+  rams:Array.from({length:ROWS},(_,r)=>({row:r,x:GX-32,st:lv.rams===false?'gone':'idle'})),cd:Object.fromEntries(lv.cards.map(k=>[k,k==='skunk'?20:k==='turtle'?10:0])),
+  wave:0,waveT:lv.first||(li===0?24:18),skyT:3,shake:0,run:!demo,paused:false,over:false,sel:null,shovel:false,hover:null,winT:0,warned:false,big:new Set([Math.floor(lv.waves/2),lv.waves-1])}}
 function place(k,r,c,quiet){const a={type:k,row:r,col:c,x:cx(c),hp:A[k].hp,max:A[k].hp,t:Math.random()*5,seed:Math.random()*4,kick:0,glow:0,hurt:0,timer:k==='bunny'?7:.6,tongue:0,dig:0,atk:0,arm:k==='skunk'?1:0,wind:0,rl:0,pop:0,puff:0,crow:0,ccd:0};
   S.grid[r][c]=a;S.an.push(a);if(!quiet){S.fx.push({k:'ring',x:a.x,y:fy(r),vx:0,vy:0,life:.5,max:.5});for(let i=0;i<10;i++)S.fx.push({k:'dot',x:a.x+rnd(-20,20),y:fy(r)-4,vx:rnd(-70,70),vy:rnd(-160,-50),life:.5,max:.5,s:rnd(2,4),c:i%2?'#6b4a2a':'#8fd14f'})}}
 function removeAnimal(a){if(S.grid[a.row][a.col]===a)S.grid[a.row][a.col]=null;const i=S.an.indexOf(a);if(i>=0)S.an.splice(i,1)}
-function spawnZ(type,row){const d=Z[type];S.zb.push({type,row,x:W+rnd(15,50),hp:d.hp,armor:d.armor,speed:d.speed*rnd(.9,1.1),walk:Math.random()*6,slow:0,flash:0,dead:false,deadT:0,eating:false,chomp:0,seed:Math.random()*6,stun:0,flinch:0,slide:0})}
+function spawnZ(type,row){const d=Z[type];S.zb.push({type,row,x:W+rnd(15,50),hp:d.hp,armor:d.armor,speed:d.speed*rnd(.9,1.1)*(S.lv.zs||1),walk:Math.random()*6,slow:0,flash:0,dead:false,deadT:0,eating:false,chomp:0,seed:Math.random()*6,stun:0,flinch:0,slide:0})}
 function banner(text,dur,size){S.bq.push({text,t:dur,max:dur,size:size||52})}
 function goo(x,y,n,c){for(let j=0;j<n;j++)S.fx.push({k:'dot',x,y,vx:rnd(-110,50),vy:rnd(-140,20),life:.45,max:.45,s:rnd(2,4.5),c:c||(j%3?'#9cc25a':'#5d7a2e')})}
 function killZ(z){z.dead=true;z.deadT=0;if(!z.eaten){const s=z.type==='brute'?1.3:1;S.fx.push({k:'head',x:z.x-2*s,y:fy(z.row)-76*s,vx:rnd(30,90),vy:rnd(-240,-160),life:1.3,max:1.3,r:0,s,z:{type:z.type,armor:z.armor,eating:false},gy:fy(z.row)-8});goo(z.x,fy(z.row)-70*s,8)}}
@@ -498,7 +507,7 @@ function collect(p){p.st='fly';p.f=0;S.bank+=p.val;sfx('collect');for(let i=0;i<
 /* ---------- update ---------- */
 function update(dt){S.t+=dt;S.shake=Math.max(0,S.shake-dt*2);for(const k in S.cd)S.cd[k]=Math.max(0,S.cd[k]-dt);
   if(S.banner){if((S.banner.t-=dt)<=0)S.banner=null}else if(S.bq.length)S.banner=S.bq.shift();
-  if((S.skyT-=dt)<=0){S.skyT=rnd(7,10);S.pk.push({x:rnd(GX+40,GX+COLS*CW-40),y:-20,ty:my(ri(ROWS))+rnd(0,30),vx:0,vy:55,g:0,st:'fall',life:11,val:25})}
+  if(S.lv.sky!==0&&(S.skyT-=dt)<=0){S.skyT=rnd(7,10)/(S.lv.sky||1);S.pk.push({x:rnd(GX+40,GX+COLS*CW-40),y:-20,ty:my(ri(ROWS))+rnd(0,30),vx:0,vy:55,g:0,st:'fall',life:11,val:25})}
   waves(dt);
   for(let i=S.pending.length-1;i>=0;i--){const p=S.pending[i];if((p.d-=dt)<=0){spawnZ(p.type,p.row);S.pending.splice(i,1)}}
   for(const a of S.an.slice())animal(a,dt);
@@ -590,7 +599,10 @@ const ffPos=(f,t)=>({x:f.x+Math.sin(t*.3*f.s+f.p)*40,y:f.y+Math.sin(t*.5*f.s+f.p
 function drawFF(g,x,y,a){const gr=g.createRadialGradient(x,y,0,x,y,9);gr.addColorStop(0,`rgba(250,255,170,${a})`);gr.addColorStop(1,'rgba(250,255,170,0)');F(g,x,y,9,9,gr);F(g,x,y,1.4,1.4,`rgba(255,255,230,${a})`)}
 const fogPos=(i,t)=>({x:700+((t*8+i*90)%380),y:GY+60+i*130+Math.sin(t*.4+i)*16});
 function drawFog(g,x,y){const gr=g.createRadialGradient(x,y,4,x,y,120);gr.addColorStop(0,'rgba(200,215,230,.09)');gr.addColorStop(1,'rgba(200,215,230,0)');g.fillStyle=gr;g.fillRect(x-120,y-60,240,120)}
-function drawScreen(g){let gr=g.createRadialGradient(W/2,H*.55,H*.42,W/2,H*.55,W*.66);gr.addColorStop(0,'rgba(0,0,0,0)');gr.addColorStop(1,'rgba(5,10,20,.42)');g.fillStyle=gr;g.fillRect(0,0,W,H);
+/* the fog bank of a foggy level: puffs over the far columns, floating at body height so they hide what walks inside */
+function fogBank(t){const out=[];for(let r=0;r<ROWS;r++)for(let k=0;k<6;k++){const s=r*7+k*3;out.push({r,x:590+k*80+Math.sin(t*.25+s)*22,h:46+Math.sin(t*.4+s*1.7)*8,a:.62+.08*Math.sin(t*.6+s)})}return out}
+function drawBank(g,x,y,a){const gr=g.createRadialGradient(x,y,6,x,y,92);gr.addColorStop(0,`rgba(196,210,224,${a})`);gr.addColorStop(.55,`rgba(186,202,218,${a*.75})`);gr.addColorStop(1,'rgba(180,196,214,0)');g.fillStyle=gr;g.fillRect(x-92,y-92,184,184)}
+function drawScreen(g){if(S.lv.tint){g.fillStyle=S.lv.tint;g.fillRect(0,0,W,H)}let gr=g.createRadialGradient(W/2,H*.55,H*.42,W/2,H*.55,W*.66);gr.addColorStop(0,'rgba(0,0,0,0)');gr.addColorStop(1,'rgba(5,10,20,.42)');g.fillStyle=gr;g.fillRect(0,0,W,H);
   if(S.banner){const b=S.banner;g.globalAlpha=Math.max(0,Math.min(1,b.t*2,(b.max-b.t)*4));const sc=1+Math.max(0,(b.max-b.t)<.25?(.25-(b.max-b.t))*1.2:0);g.save();g.translate(W/2,H/2);g.scale(sc,sc);
     g.font=`${b.size}px "Lilita One",sans-serif`;g.textAlign='center';g.textBaseline='middle';g.lineWidth=b.size/4;g.strokeStyle='#2a1305';g.strokeText(b.text,0,4);g.strokeText(b.text,0,0);
     gr=g.createLinearGradient(0,-b.size/2,0,b.size/2);gr.addColorStop(0,'#ffe08a');gr.addColorStop(1,'#ff8a2a');g.fillStyle=gr;g.fillText(b.text,0,0);g.restore();g.globalAlpha=1}}
@@ -605,6 +617,7 @@ function render(){const g=ctx,t=S.t;g.setTransform(1,0,0,1,0,0);g.drawImage(bg,0
     for(const a of S.an){if(a.row!==r)continue;const ox=a.hurt>0?Math.sin(t*60)*1.5:0;drawAnimal(g,a,a.x+ox,fy(r));if(a.hp<a.max&&a.type!=='skunk')hpBar(g,a)}
     if(hv&&hv.r===r&&S.sel&&!S.grid[r][hv.c]){g.globalAlpha=.55;DR[S.sel](g,cx(hv.c),fy(r),ghostOf(S.sel,t));g.globalAlpha=1}
     S.zb.filter(z=>z.row===r).sort((a,b)=>b.x-a.x).forEach(z=>dZ(g,z,t))}
+  if(S.lv.fog)for(const q of fogBank(t))drawBank(g,q.x,fy(q.r)-q.h,q.a);
   for(const s of S.shots)drawShot(g,s);
   for(const L of S.lobs)drawLob(g,L);
   for(const f of S.fx)drawFx(g,f,t);
@@ -745,6 +758,7 @@ function init3D(T){
     for(const[o,e]of ents)if(e.seen!==fno)drop(o,e);
     R3.render(scene,cam);
     g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,cv.width,cv.height);g.lineJoin='round';
+    if(S.lv.fog)for(const q of fogBank(t)){at(g,q.x,fy(q.r)-q.h,q.r);drawBank(g,q.x,fy(q.r)-q.h,q.a)}
     for(const a of S.an)if(a.hp<a.max&&a.type!=='skunk'){at(g,a.x,fy(a.row),a.row);hpBar(g,a)}
     for(const s of S.shots){at(g,s.x,s.y,s.row);drawShot(g,s)}
     for(const L of S.lobs){const[lx,ly]=lobPos(L,L.t/L.T);at(g,lx,ly,L.row);drawLob(g,L)}
@@ -778,17 +792,18 @@ function hud(){if(S.bank!==lastBank){$('bankN').textContent=S.bank;lastBank=S.ba
 function hudWave(){$('progI').style.width=(S.wave/S.lv.waves*100)+'%';$('waveTxt').textContent=`Wave ${S.wave} of ${S.lv.waves}`;$('lvlName').textContent=`Level ${S.li+1} · ${S.lv.name}`;
   const pr=$('prog');pr.querySelectorAll('em').forEach(e=>e.remove());for(const i of S.big){const e=document.createElement('em');e.style.left=((i+1)/S.lv.waves*100-2)+'%';pr.appendChild(e)}}
 function overlay(kind){const ov=$('ov'),p=$('panel');if(!kind){ov.hidden=true;return}ov.hidden=false;let h='';
-  if(kind==='menu')h=`<h2>Choose a yard</h2><p>The zombies are shambling toward the barn. Win a level to unlock the next one and a new animal.</p><div class="levels">${LV.map((l,i)=>`<button class="lv${prog.done[i]?' done':''}" data-act="lvl" data-i="${i}"${unlocked(i)?'':' disabled'}>${i+1}<small>${l.name}</small></button>`).join('')}</div><p class="how">Pick an animal card, then a grass tile. Click falling carrots to collect them. Each lane's ram charges once when a zombie reaches the barn.</p>`;
+  if(kind==='menu')h=`<h2>Choose a yard</h2><p>The zombies are shambling toward the barn. Win a level to unlock the next one. The early yards each bring a new animal; the later ones each have a twist.</p><div class="levels">${LV.map((l,i)=>`<button class="lv${prog.done[i]?' done':''}" data-act="lvl" data-i="${i}"${unlocked(i)?'':' disabled'}>${i+1}<small>${l.name}</small></button>`).join('')}</div><p class="how">Pick an animal card, then a grass tile. Click falling carrots to collect them. Each lane's ram charges once when a zombie reaches the barn.</p>`;
   else if(kind==='pause')h=`<h2>Paused</h2><p>Level ${S.li+1}, ${S.lv.name} · wave ${S.wave} of ${S.lv.waves}</p><div class="row"><button class="btn" data-act="resume">Resume</button><button class="btn alt" data-act="restart">Restart</button><button class="btn alt" data-act="menu">Levels</button></div>`;
   else if(kind==='lose')h=`<h2>The zombies got into the barn!</h2><p>${S.lv.name} fell on wave ${S.wave} of ${S.lv.waves}. Plant more bunnies early and stack shooters in busy lanes.</p><div class="row"><button class="btn" data-act="restart">Try again</button><button class="btn alt" data-act="menu">Levels</button></div>`;
-  else{const nx=LV[S.li+1],nw=nx?nx.cards.filter(k=>!S.lv.cards.includes(k)):[];
-    h=`<h2>${nx?'Yard defended!':'Every yard is safe!'}</h2><p>${nx?`You held the ${S.lv.name}.`:'You beat all five levels. The barn stands.'}</p>${nw.length?`<p><b>New animal${nw.length>1?'s':''} for the next level</b></p><div class="row">${nw.map(k=>`<div class="uc"><canvas data-k="${k}" width="192" height="176" style="--c:${A[k].c}"></canvas><b>${A[k].name}</b><small>${A[k].desc}</small></div>`).join('')}</div>`:''}<div class="row">${nx?`<button class="btn" data-act="lvl" data-i="${S.li+1}">Next level</button>`:''}<button class="btn alt" data-act="menu">Levels</button></div>`}
-  p.innerHTML=h;p.querySelectorAll('canvas[data-k]').forEach(c=>portrait(c,c.dataset.k));const f=p.querySelector('button:not(:disabled)');if(f)f.focus({preventScroll:true})}
+  else{const nx=LV[S.li+1],nw=nx?newCards(S.li+1):[];
+    h=`<h2>${nx?'Yard defended!':'Every yard is safe!'}</h2><p>${nx?`You held the ${S.lv.name}.`:`You beat all ${LV.length} levels. The barn stands.`}</p>${nw.length?`<p><b>New animal${nw.length>1?'s':''} for the next level</b></p><div class="row">${nw.map(k=>`<div class="uc"><canvas data-k="${k}" width="192" height="176" style="--c:${A[k].c}"></canvas><b>${A[k].name}</b><small>${A[k].desc}</small></div>`).join('')}</div>`:''}<div class="row">${nx?`<button class="btn" data-act="lvl" data-i="${S.li+1}">Next level</button>`:''}<button class="btn alt" data-act="menu">Levels</button></div>`}
+  p.innerHTML=h;p.querySelectorAll('canvas[data-k]').forEach(c=>portrait(c,c.dataset.k));const f=p.querySelector('.lv:not(.done):not(:disabled)')||p.querySelector('button:not(:disabled)');if(f)f.focus({preventScroll:true})}
 function lose(){S.over=true;S.run=false;S.sel=null;sfx('lose');setTimeout(()=>overlay('lose'),900)}
 function win(){S.over=true;S.run=false;S.sel=null;sfx('win');prog.done[S.li]=true;saveProg();hudWave();overlay('win')}
 function start(i){S=newState(i,false);setShovel(false);buildCards();hudWave();overlay(null);banner(`Level ${i+1}: ${S.lv.name}`,2.4);
-  const prev=LV[i-1],nw=prev?S.lv.cards.filter(k=>!prev.cards.includes(k)):[];
-  if(i===0)banner('Plant bunnies first. They dig up carrots.',4,32);else if(nw.length)banner(`New: ${nw.map(k=>A[k].name).join(' and ')}`,3,38)}
+  const nw=newCards(i);
+  if(i===0)banner('Plant bunnies first. They dig up carrots.',4,32);else if(nw.length)banner(`New: ${nw.map(k=>A[k].name).join(' and ')}`,3,38);
+  if(S.lv.tip)banner(S.lv.tip,4,30)}
 function menu(){const nxt=LV.findIndex((_,i)=>!prog.done[i]),li=nxt<0?LV.length-1:nxt;S=newState(li,true);
   [['bunny',0,0],['hedgehog',0,1],['turtle',2,3],['penguin',3,1],['bunny',1,0],['hedgehog',1,2],['frog',4,2],['porcupine',2,1],['skunk',3,3],['beaver',4,1],['rooster',1,3]].forEach(([k,r,c])=>place(k,r,c,true));
   S.an.find(a=>a.type==='skunk').arm=0;S.an.find(a=>a.type==='beaver').rl=.5;addLob(4,cx(1)-17,fy(4)-76,cx(0)+6.6*CW-12).t=.3;
